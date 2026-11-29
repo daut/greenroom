@@ -2,7 +2,13 @@ import type { VoiceSessionKind } from "@shared/api";
 import { sharedScratchpad } from "@shared/interviewer";
 import { END_SESSION_TOOL } from "@shared/realtime";
 import type { PersonaOverride, Settings } from "@shared/settings";
-import { emptyTranscript, reduceEvent, type TranscriptState } from "@shared/transcript";
+import {
+  emptyTranscript,
+  reduceEvent,
+  SCORE_RECORDED_NOTE,
+  scoreFollowUp,
+  type TranscriptState,
+} from "@shared/transcript";
 import {
   KEEP_GOING_NOTE,
   mayEndSession,
@@ -116,6 +122,8 @@ export interface StartOptions {
   persona?: PersonaOverride;
   /** The voice may not end the session before the "time nearly up" note (drills). */
   fullLength?: boolean;
+  /** The voice scores each try as it goes (drills); see `transcript.attempts`. */
+  scoring?: boolean;
   /** Defaults to the Settings → Audio choice; coaching calls aren't kept. */
   record?: boolean;
   /** Which Settings model voices it, when not the session kind's. */
@@ -154,6 +162,7 @@ async function openSession({
   maxMinutes,
   persona,
   fullLength = false,
+  scoring,
   record = audio.recordSessions,
   model: voicedBy,
 }: OpenOptions): Promise<LiveSession> {
@@ -197,8 +206,11 @@ async function openSession({
       transcript.endRequested && !wasEnding && !mayEndSession(fullLength, wrapUp);
     if (endsTooEarly) transcript = { ...transcript, endRequested: false };
     onState(() => ({ transcript }));
+    const scored = scoreFollowUp(event, transcript.endRequested);
+    for (const callId of scored.callIds) answerCall(callId, SCORE_RECORDED_NOTE);
     sendAll(gate.onEvent(event, at));
     if (endsTooEarly) keepGoing(event);
+    else if (scored.speakNext) sendAll(gate.reply());
     if (transcript.endRequested && !wasEnding) stopListening();
     if (transcript.endRequested) hangUpAfterGoodbye();
   });
@@ -206,13 +218,16 @@ async function openSession({
   /** Answers a premature `end_session` with "not yet" and asks for the next turn. */
   function keepGoing(event: unknown) {
     const callId = endSessionCallId(event);
-    if (callId) {
-      send({
-        type: "conversation.item.create",
-        item: { type: "function_call_output", call_id: callId, output: KEEP_GOING_NOTE },
-      });
-    }
+    if (callId) answerCall(callId, KEEP_GOING_NOTE);
     sendAll(gate.reply());
+  }
+
+  /** A function call's result; it doesn't start a response. */
+  function answerCall(callId: string, output: string) {
+    send({
+      type: "conversation.item.create",
+      item: { type: "function_call_output", call_id: callId, output },
+    });
   }
 
   /** After the goodbye, nothing the mic picks up may start another reply. */
@@ -267,6 +282,7 @@ async function openSession({
       coach,
       maxMinutes,
       persona,
+      scoring,
     });
   } catch (error) {
     stopTracks(mic);

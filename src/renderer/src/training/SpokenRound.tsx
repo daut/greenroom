@@ -1,21 +1,8 @@
-import {
-  type DrillResult,
-  drillPassed,
-  type SpokenCheckMethod,
-  type SpokenDrill,
-} from "@shared/drills";
+import { type DrillResult, drillPassed, type SpokenDrill } from "@shared/drills";
 import { dateTime } from "../text";
 
 /** A spoken round: its score, each try with its verdict, and the coach's notes. */
-export function SpokenRound({
-  drill,
-  busy,
-  onCheck,
-}: {
-  drill: SpokenDrill;
-  busy: string | null;
-  onCheck: () => void;
-}) {
+export function SpokenRound({ drill }: { drill: SpokenDrill }) {
   const { result, attempts } = drill;
   return (
     <li>
@@ -38,11 +25,6 @@ export function SpokenRound({
         )}
         {result?.notes && <span className="item-detail">{result.notes}</span>}
         {drill.unchecked && !result && <span className="item-detail">{drill.unchecked}</span>}
-        {!result && (
-          <button type="button" className="link" disabled={busy !== null} onClick={onCheck}>
-            {busy === "listening" ? "Checking" : "Check this round"}
-          </button>
-        )}
         {attempts && attempts.length > 0 && (
           <ol className="attempts">
             {attempts.map((a, i) => (
@@ -69,7 +51,8 @@ export function SpokenRound({
   );
 }
 
-const CHECKED_BY: Record<Exclude<SpokenCheckMethod, "none">, string> = {
+const CHECKED_BY: Record<NonNullable<SpokenDrill["checkedBy"]>, string> = {
+  coach: "Scored by the coach as you went.",
   audio: "Checked by ear from your recording.",
   transcript: "Checked from the transcript.",
 };

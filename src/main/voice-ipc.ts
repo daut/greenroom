@@ -54,6 +54,7 @@ export function registerVoiceIpc({ settingsStore, keyStore, ledger, recordingsDi
     const session = buildRealtimeSession({
       model,
       persona,
+      scoring: request.scoring === true,
       instructions: interviewerInstructions(persona, task, request.frame, {
         coach: request.coach === true,
       }),

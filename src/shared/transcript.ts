@@ -3,6 +3,7 @@ import {
   costOfTranscription,
   END_SESSION_TOOL,
   type ResponseUsage,
+  SCORE_ATTEMPT_TOOL,
   type TranscriptionUsage,
 } from "./realtime";
 
@@ -18,8 +19,19 @@ export interface TranscriptLine {
   final: boolean;
 }
 
+/** The voice's verdict on one try, from a `score_attempt` call. */
+export interface ScoredAttempt {
+  /** The call's conversation item, so a reply the app deletes takes its score with it. */
+  itemId: string;
+  said: string;
+  ok: boolean;
+  heard: string;
+  why: string;
+}
+
 export interface TranscriptState {
   lines: TranscriptLine[];
+  attempts: ScoredAttempt[];
   speaking: Speaker | null;
   costUsd: number;
   error: string | null;
@@ -36,6 +48,7 @@ export interface TranscriptState {
 export function emptyTranscript(): TranscriptState {
   return {
     lines: [],
+    attempts: [],
     speaking: null,
     costUsd: 0,
     error: null,
@@ -44,6 +57,26 @@ export function emptyTranscript(): TranscriptState {
     responded: false,
     responding: false,
   };
+}
+
+/** What a `score_attempt` call gets back; the voice then speaks in a response of its own. */
+export const SCORE_RECORDED_NOTE =
+  "Recorded. Now say your verdict on that try out loud and give the next prompt.";
+
+/**
+ * After a response that scored tries: the calls to answer, and whether to ask for the spoken
+ * verdict. Always asked for (unless ending), since filler said before the call isn't feedback.
+ */
+export function scoreFollowUp(
+  raw: unknown,
+  ending: boolean,
+): { callIds: string[]; speakNext: boolean } {
+  const event = raw as RealtimeEvent;
+  if (event?.type !== "response.done") return { callIds: [], speakNext: false };
+  const callIds = (event.response?.output ?? []).flatMap((o) =>
+    o.type === "function_call" && o.name === SCORE_ATTEMPT_TOOL && o.call_id ? [o.call_id] : [],
+  );
+  return { callIds, speakNext: callIds.length > 0 && !ending };
 }
 
 /** Folds one Realtime server event into the transcript. Unknown events are ignored. */
@@ -95,6 +128,7 @@ export function reduceEvent(
         responding: false,
         costUsd: state.costUsd + costOfResponse(model, event.response?.usage),
         endRequested: state.endRequested || callsEndSession(event.response?.output),
+        attempts: [...state.attempts, ...scoredAttempts(event.response?.output)],
       };
     case "output_audio_buffer.started":
       return { ...state, interviewerAudio: true };
@@ -102,7 +136,10 @@ export function reduceEvent(
     case "output_audio_buffer.cleared":
       return { ...state, interviewerAudio: false };
     case "conversation.item.deleted":
-      return remove(state, event.item_id);
+      return {
+        ...remove(state, event.item_id),
+        attempts: state.attempts.filter((a) => a.itemId !== event.item_id),
+      };
     case "error":
       if (event.error?.code === CANCEL_RACE) return state;
       return { ...state, error: event.error?.message ?? "Unknown error" };
@@ -124,7 +161,7 @@ type RealtimeEvent =
   | { type: "response.output_audio_transcript.done"; item_id: string; transcript: string }
   | {
       type: "response.done";
-      response?: { usage?: ResponseUsage; output?: { type?: string; name?: string }[] };
+      response?: { usage?: ResponseUsage; output?: OutputItem[] };
     }
   | { type: "response.created" }
   | { type: "output_audio_buffer.started" }
@@ -137,8 +174,49 @@ type RealtimeEvent =
 /** The turn gate cancelled a response that had just finished. Harmless. */
 const CANCEL_RACE = "response_cancel_not_active";
 
-function callsEndSession(output: { type?: string; name?: string }[] | undefined): boolean {
+interface OutputItem {
+  type?: string;
+  id?: string;
+  name?: string;
+  call_id?: string;
+  status?: string;
+  arguments?: string;
+}
+
+function callsEndSession(output: OutputItem[] | undefined): boolean {
   return (output ?? []).some((o) => o.type === "function_call" && o.name === END_SESSION_TOOL);
+}
+
+/** Cut-off calls and malformed arguments don't count as tries. */
+function scoredAttempts(output: OutputItem[] | undefined): ScoredAttempt[] {
+  return (output ?? []).flatMap((o) => {
+    if (o.type !== "function_call" || o.name !== SCORE_ATTEMPT_TOOL) return [];
+    if (o.status === "incomplete" || !o.id) return [];
+    const args = parseArguments(o.arguments);
+    if (typeof args?.ok !== "boolean") return [];
+    return [
+      {
+        itemId: o.id,
+        said: text(args.said),
+        ok: args.ok,
+        heard: text(args.heard),
+        why: text(args.why),
+      },
+    ];
+  });
+}
+
+function parseArguments(raw: string | undefined): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(raw ?? "");
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
 }
 
 function find(state: TranscriptState, id: string): TranscriptLine | undefined {

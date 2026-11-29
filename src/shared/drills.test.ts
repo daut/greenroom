@@ -1,15 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   canTypeDrill,
+  coachScore,
   type DrillTarget,
-  drillClips,
   drillPassed,
   drillTargets,
-  spokenAudioCheckPrompt,
-  spokenCheckMethod,
-  spokenCheckPrompt,
   spokenDrillTask,
-  spokenResult,
   typedCheckPrompt,
   typedDrillPrompt,
   typedResult,
@@ -139,12 +135,19 @@ describe("drill results", () => {
     ).toEqual({ correct: 1, total: 2, notes: "ok" });
   });
 
-  it("counts spoken tries from the per-try verdicts, so the score matches the breakdown", () => {
+  it("scores a spoken round from the coach's verdicts, so the score matches what it said", () => {
     const tryAt = (ok: boolean) => ({ said: "Lunch.", ok, heard: "", why: "" });
+    const attempts = [tryAt(true), tryAt(false), tryAt(true)];
 
-    expect(
-      spokenResult({ attempts: [tryAt(true), tryAt(false), tryAt(true)], notes: "ok" }),
-    ).toEqual({ correct: 2, total: 3, notes: "ok" });
+    expect(coachScore(attempts)).toEqual({
+      result: { correct: 2, total: 3, notes: "" },
+      attempts,
+      checkedBy: "coach",
+    });
+  });
+
+  it("leaves a spoken round unscored when the coach scored no tries", () => {
+    expect(coachScore([])).toEqual({ unchecked: expect.stringMatching(/not scored/i) });
   });
 
   it("passes at 80% and never on zero attempts", () => {
@@ -185,19 +188,11 @@ describe("drill prompts", () => {
     expect(task).toMatch(/correct/i);
   });
 
-  it("checks only the learner's spoken attempts against the target", () => {
-    const prompt = spokenCheckPrompt("bg", target, [
-      { speaker: "interviewer", text: "Ask me about the design.", startMs: 0, endMs: 1 },
-      { speaker: "you", text: "What would it look like?", startMs: 2000, endMs: 3 },
-    ]);
+  it("has the coach score each try out loud and with score_attempt, strictly", () => {
+    const task = spokenDrillTask("bg", target);
 
-    expect(prompt).toContain("Candidate: What would it look like?");
-    expect(prompt).toContain("Coach: Ask me about the design.");
-    expect(prompt).toContain("how … like in questions");
-  });
-
-  it("judges each try itself rather than trusting the coach's reaction", () => {
-    expect(spokenCheckPrompt("bg", target, [])).toMatch(/coach can be wrong/i);
+    expect(task).toContain("first call score_attempt, saying nothing before it");
+    expect(task).toMatch(/strictly/);
   });
 });
 
@@ -210,10 +205,6 @@ describe("pronunciation targets", () => {
     better: "lunch",
     why: 'Sounded like "lanch". Keep a short "uh".',
   };
-  const lines = [
-    { speaker: "interviewer" as const, text: "Say lunch.", startMs: 0, endMs: 900 },
-    { speaker: "you" as const, text: "Lunch.", startMs: 2000, endMs: 2800 },
-  ];
 
   it("are practised out loud only, with the sound itself in focus", () => {
     expect(canTypeDrill(sound)).toBe(false);
@@ -229,21 +220,11 @@ describe("pronunciation targets", () => {
     expect(spokenDrillTask("", sound)).toMatch(/only on the sound in "lunch"/i);
   });
 
-  it("are checked by ear when your side was recorded, and not at all otherwise", () => {
-    expect(spokenCheckMethod(sound, { micRecordingPath: "/r/a.mic.webm" })).toBe("audio");
-    expect(spokenCheckMethod(sound, { recordingPath: null })).toBe("none");
-    expect(spokenCheckMethod(target, { micRecordingPath: "/r/a.mic.webm" })).toBe("transcript");
+  it("pair the target only with a real word, never a mispronunciation", () => {
+    expect(spokenDrillTask("", sound)).toMatch(/never a mispronounced version/);
   });
 
-  it("keep one-word tries, which are too short for the run review", () => {
-    expect(drillClips(lines, 0).map((c) => c.line)).toEqual([1]);
-  });
-
-  it("send the audio model each try with what was heard before", () => {
-    const prompt = spokenAudioCheckPrompt(sound, lines, drillClips(lines, 0));
-
-    expect(prompt).toContain('Clip #2: "Lunch."');
-    expect(prompt).toContain('Sounded like "lanch"');
-    expect(prompt).toMatch(/only the target/i);
+  it("score only the target word in a contrast pair", () => {
+    expect(spokenDrillTask("", sound)).toMatch(/only "lunch" is scored/);
   });
 });

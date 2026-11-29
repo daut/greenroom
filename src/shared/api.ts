@@ -20,8 +20,10 @@ export interface VoiceCallRequest {
   voice?: string;
   /** The voice may explain and correct (discussions, drills) instead of staying in character. */
   coach?: boolean;
-  /** A shorter limit than the one in Settings, e.g. a three-minute drill. */
+  /** A shorter limit than the one in Settings, e.g. a two-minute drill. */
   maxMinutes?: number;
+  /** The voice scores each try with `score_attempt` (spoken drills). */
+  scoring?: boolean;
   /** This call's interviewer manner, over the active preset (e.g. a tough design round). */
   persona?: PersonaOverride;
 }

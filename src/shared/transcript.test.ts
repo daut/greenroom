@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyTranscript, reduceEvent, type TranscriptState } from "./transcript";
+import { emptyTranscript, reduceEvent, scoreFollowUp, type TranscriptState } from "./transcript";
 
 const MODEL = "gpt-realtime-2.1";
 
@@ -128,6 +128,73 @@ describe("reduceEvent", () => {
     expect(state.endRequested).toBe(false);
   });
 
+  it("collects the voice's verdict on each try from score_attempt calls", () => {
+    const score = (id: string, args: object, status = "completed") => ({
+      type: "function_call",
+      id,
+      name: "score_attempt",
+      status,
+      arguments: JSON.stringify(args),
+    });
+    const state = run([
+      [
+        1,
+        {
+          type: "response.done",
+          response: {
+            output: [
+              { type: "message", id: "a1" },
+              score("c1", { said: "Lunch.", ok: true, heard: "", why: "Clear uh." }),
+            ],
+          },
+        },
+      ],
+      [2, { type: "response.done", response: { output: [score("c2", { said: "Launch." })] } }],
+      [
+        3,
+        { type: "response.done", response: { output: [score("c3", { ok: false }, "incomplete")] } },
+      ],
+      [
+        4,
+        {
+          type: "response.done",
+          response: {
+            output: [score("c4", { said: "Launch.", ok: false, heard: "lawnch", why: "" })],
+          },
+        },
+      ],
+    ]);
+
+    expect(state.attempts).toEqual([
+      { itemId: "c1", said: "Lunch.", ok: true, heard: "", why: "Clear uh." },
+      { itemId: "c4", said: "Launch.", ok: false, heard: "lawnch", why: "" },
+    ]);
+  });
+
+  it("drops a verdict when the app deletes its call (a reply to noise)", () => {
+    const state = run([
+      [
+        1,
+        {
+          type: "response.done",
+          response: {
+            output: [
+              {
+                type: "function_call",
+                id: "c1",
+                name: "score_attempt",
+                arguments: '{"said":"Lunch.","ok":true,"heard":"","why":""}',
+              },
+            ],
+          },
+        },
+      ],
+      [2, { type: "conversation.item.deleted", item_id: "c1" }],
+    ]);
+
+    expect(state.attempts).toEqual([]);
+  });
+
   it("tracks whether interviewer audio is still playing", () => {
     expect(run([[1, { type: "output_audio_buffer.started" }]]).interviewerAudio).toBe(true);
     expect(
@@ -194,5 +261,28 @@ describe("reduceEvent", () => {
         [2, { nonsense: true }],
       ]),
     ).toEqual(emptyTranscript());
+  });
+});
+
+describe("scoreFollowUp", () => {
+  const done = (...output: object[]) => ({ type: "response.done", response: { output } });
+  const score = { type: "function_call", name: "score_attempt", call_id: "call1" };
+
+  it("asks for the spoken verdict even when filler came before the score", () => {
+    const event = done({ type: "message", id: "a1" }, score);
+
+    expect(scoreFollowUp(event, false)).toEqual({ callIds: ["call1"], speakNext: true });
+  });
+
+  it("answers the call but asks for nothing more once the session is ending", () => {
+    expect(scoreFollowUp(done(score), true)).toEqual({ callIds: ["call1"], speakNext: false });
+  });
+
+  it("does nothing for responses without a score", () => {
+    expect(scoreFollowUp(done({ type: "message" }), false)).toEqual({
+      callIds: [],
+      speakNext: false,
+    });
+    expect(scoreFollowUp({ type: "response.created" }, false).speakNext).toBe(false);
   });
 });

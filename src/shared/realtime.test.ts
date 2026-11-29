@@ -76,6 +76,18 @@ describe("end_session tool", () => {
   });
 });
 
+describe("score_attempt tool", () => {
+  const names = (scoring?: boolean) =>
+    buildRealtimeSession({ model: "m", persona, instructions: "", scoring }).tools.map(
+      (t) => t.name,
+    );
+
+  it("is offered only when the voice scores tries (drills)", () => {
+    expect(names(true)).toEqual(["end_session", "score_attempt"]);
+    expect(names()).toEqual(["end_session"]);
+  });
+});
+
 describe("costOfResponse", () => {
   const usage = {
     input_token_details: {

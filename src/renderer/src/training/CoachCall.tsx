@@ -1,6 +1,6 @@
 import type { VoiceSessionKind } from "@shared/api";
 import { estimateSessionCostUsd } from "@shared/billing";
-import type { DrillRecording } from "@shared/drills";
+import type { DrillRecording, SpokenAttempt } from "@shared/drills";
 import type { Settings } from "@shared/settings";
 import type { VoiceRun } from "@shared/training";
 import { useEffect, useRef, useState } from "react";
@@ -12,11 +12,13 @@ import { useVoiceSession } from "../voice/useVoiceSession";
 export interface CoachCallResult extends DrillRecording {
   lines: VoiceRun["lines"];
   costUsd: number;
+  /** The coach's verdict on each try; empty unless `scoring`. */
+  attempts: SpokenAttempt[];
 }
 
 /**
- * A short spoken session with a coaching voice (it may explain and correct). Not recorded
- * unless `recordYou`; the transcript is handed back when it ends.
+ * A short spoken session with a coaching voice (it may explain and correct). Not recorded;
+ * the transcript is handed back when it ends.
  */
 export function CoachCall({
   label,
@@ -29,7 +31,7 @@ export function CoachCall({
   intro,
   onLiveChange,
   model,
-  recordYou = false,
+  scoring = false,
 }: {
   /** Shown above the controls once expanded. */
   intro?: string;
@@ -46,8 +48,8 @@ export function CoachCall({
   onFinished: (result: CoachCallResult) => void;
   /** Which Settings model voices it; defaults to the drill model. */
   model?: VoiceSessionKind;
-  /** Keep a recording (if Settings → Audio allows) so the sound can be checked. */
-  recordYou?: boolean;
+  /** The coach scores each try as it goes (drills). */
+  scoring?: boolean;
 }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const voice = useVoiceSession(settings?.audio ?? null);
@@ -80,8 +82,6 @@ export function CoachCall({
     if (lines.length) onFinished({ lines, ...resultOf(voice) });
   }, [voice, onFinished]);
 
-  const recorded = recordYou && settings?.audio.recordSessions === true;
-
   const start = () => {
     handled.current = false;
     void voice.start("drill", task(), {
@@ -89,7 +89,8 @@ export function CoachCall({
       coach: true,
       maxMinutes,
       fullLength,
-      record: recorded,
+      scoring,
+      record: false,
       model,
     });
   };
@@ -137,10 +138,7 @@ export function CoachCall({
           </button>
         )}
         {voice.status === "live" && <span className="stamp live">Live</span>}
-        <span className="hint">
-          Wear headphones.{" "}
-          {recorded ? "Your side is recorded to check the sound." : "Not recorded."}
-        </span>
+        <span className="hint">Wear headphones. Not recorded.</span>
       </div>
       {voice.error && (
         <p className="warn-text" role="alert">
@@ -180,6 +178,7 @@ function resultOf(voice: ReturnType<typeof useVoiceSession>): Omit<CoachCallResu
     recordingPath: voice.recordingPath,
     micRecordingPath: voice.micRecordingPath,
     recordingOffsetMs: voice.recordingOffsetMs,
+    attempts: voice.transcript.attempts.map(({ itemId: _id, ...verdict }) => verdict),
   };
 }
 

@@ -1,18 +1,14 @@
 import {
   canTypeDrill,
   coachPhase,
+  coachScore,
   type DrillEntry,
   type DrillTarget,
   drillTargets,
   SPOKEN_DRILL_FRAME,
   SPOKEN_DRILL_MINUTES,
-  type SpokenCheckMethod,
   type SpokenDrill,
-  spokenCheckMethod,
-  spokenCheckPrompt,
-  spokenCheckSchema,
   spokenDrillTask,
-  spokenResult,
   type TypedDrill,
   typedCheckPrompt,
   typedCheckSchema,
@@ -30,21 +26,14 @@ import {
   type TrainingSession,
 } from "@shared/training";
 import { useState } from "react";
-import type { z } from "zod";
 import { dateTime, errorMessage } from "../text";
 import { askStructured } from "./ask";
 import { CoachCall, type CoachCallResult } from "./CoachCall";
-import { checkDrillByEar } from "./pronunciation";
 import { ScoreStamp, SpokenRound } from "./SpokenRound";
 import { useAllSessions } from "./useAllSessions";
 import type { UpdateSession } from "./useTrainingSession";
 
 type Change = (entries: DrillEntry[]) => DrillEntry[];
-type SpokenCheck = z.infer<typeof spokenCheckSchema>;
-
-const NOT_RECORDED =
-  "Not scored: a transcript spells the word right however it sounded. Turn on Record sessions in Settings → Audio to have pronunciation drills checked by ear.";
-const REVIEW_OFF = "Not scored: the pronunciation review is off (Settings → Audio).";
 
 export function DrillsPhaseView({
   def,
@@ -133,12 +122,11 @@ function TargetPanel({
   entries: DrillEntry[];
   change: (fn: Change) => void;
 }) {
-  const [busy, setBusy] = useState<"writing" | "checking" | "listening" | null>(null);
+  const [busy, setBusy] = useState<"writing" | "checking" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const typed = entries.filter((e): e is TypedDrill => e.mode === "typed");
   const current = typed.at(-1);
   const rounds = entries.filter((e) => e.result || e.mode === "spoken");
-  const bySound = target.kind === "pronunciation";
 
   const run = async (kind: NonNullable<typeof busy>, task: () => Promise<void>) => {
     setBusy(kind);
@@ -182,37 +170,16 @@ function TargetPanel({
       patch(drill.id, { answers, feedback: reply.results, result: typedResult(reply) });
     });
 
-  const spoke = (call: CoachCallResult) => {
+  const spoke = ({ attempts, ...call }: CoachCallResult) => {
     const entry: SpokenDrill = {
       id: crypto.randomUUID(),
       mode: "spoken",
       habit: target.habit,
       at: new Date().toISOString(),
       ...call,
+      ...coachScore(attempts),
     };
     change((list) => [...list, entry]);
-    checkSpoken(entry);
-  };
-
-  const checkSpoken = (entry: SpokenDrill) =>
-    void run("listening", async () => {
-      const method = spokenCheckMethod(target, entry);
-      if (method === "none") return patch(entry.id, { unchecked: NOT_RECORDED });
-      if (method === "audio") return checkByEar(entry);
-      const reply = await askStructured(
-        "score",
-        system,
-        spokenCheckPrompt(background, target, entry.lines),
-        spokenCheckSchema,
-      );
-      patch(entry.id, scored(reply, "transcript"));
-    });
-
-  const checkByEar = async (entry: SpokenDrill) => {
-    const settings = await window.greenroom.settings.get();
-    if (!settings.audio.pronunciationReview) return patch(entry.id, { unchecked: REVIEW_OFF });
-    const heard = await checkDrillByEar(entry, target);
-    patch(entry.id, heard.ok ? scored(heard.reply, "audio") : { unchecked: heard.reason });
   };
 
   const patch = (id: string, fields: Partial<TypedDrill> | Partial<SpokenDrill>) =>
@@ -257,14 +224,13 @@ function TargetPanel({
           label="Start spoken reps"
           frame={SPOKEN_DRILL_FRAME}
           maxMinutes={SPOKEN_DRILL_MINUTES}
-          model={bySound ? "mock" : "drill"}
-          recordYou={bySound}
+          model="mock"
+          scoring
           fullLength
           task={() => spokenDrillTask(background, target)}
-          intro="Quick spoken reps: the coach corrects you on the spot and has you say it again."
+          intro="Quick spoken reps: the coach scores each try, corrects you on the spot and has you say it again."
           onFinished={spoke}
         />
-        {busy === "listening" && <p className="hint">Checking how it went…</p>}
       </div>
 
       {error && (
@@ -279,7 +245,7 @@ function TargetPanel({
           <ol className="script">
             {[...rounds].reverse().map((e) =>
               e.mode === "spoken" ? (
-                <SpokenRound key={e.id} drill={e} busy={busy} onCheck={() => checkSpoken(e)} />
+                <SpokenRound key={e.id} drill={e} />
               ) : (
                 <li key={e.id}>
                   <span className="script-speaker">
@@ -295,15 +261,6 @@ function TargetPanel({
       )}
     </div>
   );
-}
-
-function scored(check: SpokenCheck, by: Exclude<SpokenCheckMethod, "none">): Partial<SpokenDrill> {
-  return {
-    result: spokenResult(check),
-    attempts: check.attempts,
-    checkedBy: by,
-    unchecked: undefined,
-  };
 }
 
 /** One round of written exercises; read-only once checked. */

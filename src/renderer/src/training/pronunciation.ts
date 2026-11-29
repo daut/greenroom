@@ -1,12 +1,5 @@
 import { CLIP_SAMPLE_RATE, type Clip, encodeWav, pickClips, sliceClip } from "@shared/clips";
 import {
-  type DrillTarget,
-  drillClips,
-  type SpokenDrill,
-  spokenAudioCheckPrompt,
-  spokenCheckSchema,
-} from "@shared/drills";
-import {
   type AudioCheck,
   type AudioReview,
   clipLabel,
@@ -28,19 +21,6 @@ export function reviewPronunciation(run: VoiceRun, context: string): Promise<Aud
     clipsFor(run),
     (clips) => pronunciationPrompt(run.lines, clips, context),
     pronunciationSchema,
-  );
-}
-
-/** Has the audio model judge each try of a pronunciation drill on the target sound. */
-export function checkDrillByEar(
-  drill: SpokenDrill,
-  target: DrillTarget,
-): Promise<AudioCheck<z.infer<typeof spokenCheckSchema>>> {
-  return listen(
-    { recordingPath: drill.recordingPath ?? null, micRecordingPath: drill.micRecordingPath },
-    drillClips(drill.lines, drill.recordingOffsetMs ?? 0),
-    (clips) => spokenAudioCheckPrompt(target, drill.lines, clips),
-    spokenCheckSchema,
   );
 }
 

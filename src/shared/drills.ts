@@ -1,9 +1,6 @@
 import { z } from "zod";
-import { type Clip, type ClipOptions, DEFAULT_CLIP_OPTIONS, pickClips } from "./clips";
 import type { Habit } from "./habits";
-import type { SpokenLine } from "./metrics";
-import { clipLabel } from "./pronunciation";
-import { type Finding, formatTranscript, habitKey, type Report } from "./report";
+import { type Finding, habitKey, type Report } from "./report";
 import {
   phasesOf,
   type ReportPhase,
@@ -62,16 +59,13 @@ export interface TypedDrill extends DrillBase {
 }
 
 export interface SpokenAttempt {
-  /** What you said on this try, as transcribed. */
+  /** What you said on this try, as the coach heard it (older rounds: as transcribed). */
   said: string;
   ok: boolean;
   /** What the target sounded like or what went wrong; empty when right. */
   heard: string;
   why: string;
 }
-
-/** How a spoken round gets scored: by ear, from the transcript, or not at all. */
-export type SpokenCheckMethod = "audio" | "transcript" | "none";
 
 /** Always has `recordingPath` (maybe null) so sync treats it like a run with files. */
 export type DrillRecording = Pick<
@@ -84,7 +78,8 @@ export interface SpokenDrill extends DrillBase, Partial<DrillRecording> {
   lines: VoiceRun["lines"];
   costUsd: number;
   attempts?: SpokenAttempt[];
-  checkedBy?: Exclude<SpokenCheckMethod, "none">;
+  /** "coach": scored live by the voice. Older rounds were checked afterwards. */
+  checkedBy?: "coach" | "audio" | "transcript";
   /** Why the round couldn't be scored. */
   unchecked?: string;
   /** Rounds checked before per-try verdicts. */
@@ -104,13 +99,6 @@ export const typedCheckSchema = z.object({
   notes: z.string(),
 });
 
-export const spokenCheckSchema = z.object({
-  attempts: z.array(
-    z.object({ said: z.string(), ok: z.boolean(), heard: z.string(), why: z.string() }),
-  ),
-  notes: z.string(),
-});
-
 export const SPOKEN_DRILL_FRAME =
   "You are a speaking coach running a short, focused practice drill with the user. Unlike a rehearsal, here you correct them on the spot.";
 
@@ -122,18 +110,11 @@ const TARGET_HINTS: Partial<Record<Finding["kind"], string>> = {
     " (for this one, listen to the sound itself: have them say the word alone, then in short phrases, and model it when it's off)",
 };
 
-/** One-word tries ("Lunch.") are well under the run review's minimum clip. */
-const DRILL_CLIP_OPTIONS: ClipOptions = {
-  ...DEFAULT_CLIP_OPTIONS,
-  maxTotalMs: 3 * 60_000,
-  minClipMs: 300,
-};
-
 /** Pronunciation can't be practised on paper. */
 export function canTypeDrill(target: DrillTarget): boolean {
   return target.kind !== "pronunciation";
 }
-export const SPOKEN_DRILL_MINUTES = 3;
+export const SPOKEN_DRILL_MINUTES = 2;
 
 /** The phase whose scorer coaches drills and discussions: the training's first report. */
 export function coachPhase(
@@ -195,25 +176,18 @@ export function typedResult(check: z.infer<typeof typedCheckSchema>): DrillResul
   };
 }
 
-export function spokenResult(check: z.infer<typeof spokenCheckSchema>): DrillResult {
+const NOTHING_SCORED = "Not scored: the coach didn't score any tries.";
+
+/** A spoken round's score, from the verdicts the coach gave as it went. */
+export function coachScore(
+  attempts: SpokenAttempt[],
+): Pick<SpokenDrill, "result" | "attempts" | "checkedBy" | "unchecked"> {
+  if (attempts.length === 0) return { unchecked: NOTHING_SCORED };
   return {
-    correct: check.attempts.filter((a) => a.ok).length,
-    total: check.attempts.length,
-    notes: check.notes,
+    result: { correct: attempts.filter((a) => a.ok).length, total: attempts.length, notes: "" },
+    attempts,
+    checkedBy: "coach",
   };
-}
-
-/** A transcript spells a word right however it was said, so sounds need the recording. */
-export function spokenCheckMethod(
-  target: DrillTarget,
-  recording: Partial<DrillRecording>,
-): SpokenCheckMethod {
-  if (target.kind !== "pronunciation") return "transcript";
-  return recording.micRecordingPath || recording.recordingPath ? "audio" : "none";
-}
-
-export function drillClips(lines: SpokenLine[], recordingOffsetMs: number): Clip[] {
-  return pickClips(lines, recordingOffsetMs, DRILL_CLIP_OPTIONS);
 }
 
 export function typedDrillPrompt(background: string, target: DrillTarget): string {
@@ -254,48 +228,20 @@ ${describeTarget(target)}
 Run about ${SPOKEN_DRILL_MINUTES} minutes of quick spoken reps on this one thing. Say in one sentence what you'll practise, then:
 - Set up short situations or questions that make them use the target naturally${TARGET_HINTS[target.kind] ?? ""}.
 - After each answer: if they slipped, say the correct version in one short sentence and ask them to say it again; if they got it right, say so in a few words and move on.
+- ${SCORING_RULES}
 - Vary the situations and make them a little harder as they get it right.${target.kind === "pronunciation" ? soundLadder(target) : ""}
 Keep your turns short so they do most of the talking. Correct only this target, not every other slip.
 Keep the reps coming until the app tells you time is nearly up, even once they get it right: don't close or call end_session before that note.`;
 }
 
-export function spokenCheckPrompt(
-  background: string,
-  target: DrillTarget,
-  lines: VoiceRun["lines"],
-): string {
-  return `${background}
-
-${describeTarget(target)}
-
-This is the transcript of a spoken drill on that target. ${ATTEMPT_RULES}
-
-${formatTranscript(lines, "Coach")}`;
-}
-
-/** For the audio model: your tries as clips, judged on the target sound only. */
-export function spokenAudioCheckPrompt(
-  target: DrillTarget,
-  lines: SpokenLine[],
-  clips: Clip[],
-): string {
-  return `${describeTarget(target)}
-
-You will hear ${clips.length} clip${clips.length === 1 ? "" : "s"} of the learner in a pronunciation drill on that target, each labelled with what a speech recogniser wrote. The recogniser spells words correctly even when they were said wrong, so trust your ears:
-${clips.map((c) => `${clipLabel(c)}: "${lines[c.line]?.text.trim() ?? ""}"`).join("\n")}
-
-Judge only the target sound in "${target.quote}", not other words, the accent or the rhythm. An accent is not an error. ${ATTEMPT_RULES}
-For "heard", write what the target sounded like in plain spelling (e.g. "lanch"); leave it empty when it was right.`;
-}
-
-const ATTEMPT_RULES = `List the learner's tries in order, one entry per turn where the target came up (skip turns where it didn't). For each give "said" (their words), "ok" (whether the target was right on that try, judged on that try alone, including repeats after a correction), "heard" (what was off, empty when right) and "why" (one short sentence). The coach can be wrong: judge the learner, not the coach's reaction. Then "notes": two or three sentences on how it went and what to keep doing; they must agree with the verdicts.`;
+const SCORING_RULES = `Every time they try the target, first call score_attempt, saying nothing before it; once it returns, say your verdict out loud (matching the score) and give the next prompt. Judge that try alone and strictly: call it right only if it clearly was; when unsure, call it not yet and have them say it again. Skip turns where the target didn't come up.`;
 
 /** Small steps for a sound, and no saying the same line over and over. */
 function soundLadder(target: DrillTarget): string {
   return `
-- Steps: the word alone; then next to a word that differs only in this sound, if there is one; then three or four different short phrases; then a short question they answer in their own words using it.
+- Steps: the word alone; then next to a real word that differs only in this sound, if there is one (never a mispronounced version of the target; skip the pair when there's no such word); then three or four different short phrases; then a short question they answer in their own words using it.
 - Never ask for the same sentence more than twice: after two good tries, move to the next step.
-- Comment only on the sound in "${target.quote}". Other words are fine as they are; don't correct them.`;
+- Comment only on the sound in "${target.quote}". Other words are fine as they are; don't correct them. In a pair, only "${target.quote}" is scored: the other word is meant to sound different.`;
 }
 
 function describeTarget(t: DrillTarget): string {

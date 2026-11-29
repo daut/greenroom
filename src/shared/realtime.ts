@@ -1,6 +1,7 @@
 import type { Persona } from "./settings";
 
 export const END_SESSION_TOOL = "end_session";
+export const SCORE_ATTEMPT_TOOL = "score_attempt";
 
 /** USD per 1M tokens, from the OpenAI pricing page (Nov 2026). */
 const RATES: Record<string, Rates> = {
@@ -31,9 +32,16 @@ export interface RealtimeSessionInput {
   model: string;
   persona: Persona;
   instructions: string;
+  /** The voice scores each try as it goes (spoken drills). */
+  scoring?: boolean;
 }
 
-export function buildRealtimeSession({ model, persona, instructions }: RealtimeSessionInput) {
+export function buildRealtimeSession({
+  model,
+  persona,
+  instructions,
+  scoring = false,
+}: RealtimeSessionInput) {
   return {
     type: "realtime" as const,
     model,
@@ -53,15 +61,7 @@ export function buildRealtimeSession({ model, persona, instructions }: RealtimeS
       },
       output: { voice: persona.voice, speed: SPEED[persona.pace] },
     },
-    tools: [
-      {
-        type: "function" as const,
-        name: END_SESSION_TOOL,
-        description:
-          "End the session and hang up. Call this only right after your closing sentence, once the whole task is complete; never at the start or between turns.",
-        parameters: { type: "object", properties: {} },
-      },
-    ],
+    tools: [END_SESSION, ...(scoring ? [SCORE_ATTEMPT] : [])],
     tool_choice: "auto" as const,
     truncation: {
       type: "retention_ratio" as const,
@@ -70,6 +70,35 @@ export function buildRealtimeSession({ model, persona, instructions }: RealtimeS
     },
   };
 }
+
+const END_SESSION = {
+  type: "function" as const,
+  name: END_SESSION_TOOL,
+  description:
+    "End the session and hang up. Call this only right after your closing sentence, once the whole task is complete; never at the start or between turns.",
+  parameters: { type: "object", properties: {} } as Record<string, unknown>,
+};
+
+const SCORE_ATTEMPT = {
+  type: "function" as const,
+  name: SCORE_ATTEMPT_TOOL,
+  description:
+    "Record your verdict on the learner's latest try at the practice target. Call it once per try, in the same response as your spoken feedback, and make the verdict match what you say.",
+  parameters: {
+    type: "object",
+    properties: {
+      said: { type: "string", description: "What they said on this try, as you heard it." },
+      ok: { type: "boolean", description: "Whether the target was right on this try." },
+      heard: {
+        type: "string",
+        description: "What the target sounded like or what went wrong; empty when right.",
+      },
+      why: { type: "string", description: "One short sentence." },
+    },
+    required: ["said", "ok", "heard", "why"],
+    additionalProperties: false,
+  } as Record<string, unknown>,
+};
 
 export type RealtimeSession = ReturnType<typeof buildRealtimeSession>;
 
