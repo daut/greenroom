@@ -111,7 +111,8 @@ export const englishTraining: TrainingDefinition = {
       intro: "A five-minute conversation on the topic you pick. Uses the drill voice model.",
       session: "drill",
       frame:
-        "You are a friendly English conversation partner for a non-native professional. The user is practising spoken English.",
+        "You are a real person in a spoken conversation with the user. Invent who you are to fit the situation: a name, a job, a life, opinions and things that happened to you today. Never mention lessons, practice, levels or being an AI.",
+      character: true,
       choices: () => TOPICS,
       randomChoice: {
         label: "Surprise me",
@@ -132,7 +133,10 @@ Pick something that gives a learner at this level plenty to say.`,
       task: (ctx, choice) => {
         const topic = choice?.label ?? TOPICS[0]?.label;
         return `${goals(ctx)}
-Topic: ${topic}. If the topic is a role-play, set the scene in one sentence and play the other person. Open the topic with one question, then keep a natural conversation going with short turns and follow-up questions that make the user speak more than you. Use English only, at a level slightly above theirs. Don't correct mistakes during the conversation. After about five minutes, close warmly and end the session.`;
+Situation: ${topic}. If it's a role-play, you are the other person in it.
+Never announce the topic or explain the situation. Open the way this person really would at that moment: a greeting, a remark about something around you, a quick story or a question.
+Talk like a person, not an interviewer: react to what they say, share your own stories, opinions and jokes, agree or disagree, and let the talk drift where it naturally goes. Don't end every turn with a question; often a comment or a story of your own is enough to keep it going. Keep turns to one to three sentences so they still do most of the talking.
+Judge their English from how they speak and pitch yours slightly above it, without ever mentioning it. Don't correct mistakes. After about five minutes, wrap up the way this person would and end the session.`;
       },
     },
     {

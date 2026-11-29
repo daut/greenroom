@@ -92,6 +92,7 @@ export function VoicePhaseView({
     setHandedOff(false);
     void voice.start(phase.session, phase.task(contextOf(session), choice), {
       frame: phase.frame,
+      character: phase.character,
       listenFirst: Boolean(phase.listenFirst),
       persona: phase.persona,
       maxMinutes: phase.maxMinutes,

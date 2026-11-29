@@ -255,6 +255,18 @@ describe("english training", () => {
       }),
     );
 
+  it("plays a person in the situation, not an interviewer", () => {
+    expect(conversation().character).toBe(true);
+    expect(conversation().frame).not.toMatch(/practis|learner/i);
+  });
+
+  it("opens in the moment instead of announcing the topic", () => {
+    const task = conversation().task(ctx(), { id: "smalltalk", label: "Small talk" });
+
+    expect(task).not.toMatch(/set the scene/i);
+    expect(task).toMatch(/never announce/i);
+  });
+
   it("offers a wide range of topics with unique ids", () => {
     const ids =
       conversation()

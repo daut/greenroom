@@ -50,6 +50,17 @@ describe("interviewerInstructions", () => {
     expect(text).toContain("Speak only German");
   });
 
+  it("lets a character play its role without the interviewer persona", () => {
+    const text = interviewerInstructions({ ...persona, language: "German" }, "x", "A colleague.", {
+      character: true,
+    });
+
+    expect(text).not.toMatch(/interviewer|candidate|one question at a time/i);
+    expect(text).toContain("Speak only German");
+    expect(text).toMatch(/stay in character/i);
+    expect(text).toContain("call end_session");
+  });
+
   it("tells the interviewer to end the session when the task is done", () => {
     expect(interviewerInstructions(persona, "x")).toContain("call end_session");
   });

@@ -57,6 +57,7 @@ export function registerVoiceIpc({ settingsStore, keyStore, ledger, recordingsDi
       scoring: request.scoring === true,
       instructions: interviewerInstructions(persona, task, request.frame, {
         coach: request.coach === true,
+        character: request.character === true,
       }),
     });
     const sdp = await createRealtimeCall({

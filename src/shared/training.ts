@@ -122,6 +122,8 @@ export interface VoicePhase extends PhaseBase {
   task: (ctx: PhaseContext, choice: Choice | null) => string;
   /** Who the voice plays, e.g. "an audience member". Defaults to a job interviewer. */
   frame?: string;
+  /** The voice plays `frame` as a character, not as an interviewer with the active preset's manner. */
+  character?: boolean;
   /** The voice only listens until you press the hand-over button (e.g. present, then Q&A). */
   listenFirst?: { button: string; message: string };
   /** Overrides the active preset's manner for this phase, e.g. a tough system-design round. */

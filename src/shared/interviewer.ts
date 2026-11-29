@@ -27,17 +27,26 @@ export function interviewerInstructions(
   persona: Persona,
   task: string,
   frame: string = INTERVIEW_FRAME,
-  { coach = false } = {},
+  { coach = false, character = false } = {},
 ): string {
   return [
     frame,
-    ...(coach ? coachingStyle(persona) : interviewerStyle(persona)),
+    ...voiceStyle(persona, { coach, character }),
     "If the user cut you off, pick up naturally from what they said; don't restate your whole question.",
     "If the user repeats or rephrases a request you just answered, build on your last answer instead of giving it again.",
     `Task: ${task}`,
     "When the task is complete, say one short closing sentence, then call end_session in that same response. Never call it earlier.",
     "Saying goodbye without calling end_session leaves the user stuck in the session, so always make the call after your closing sentence.",
   ].join("\n");
+}
+
+function voiceStyle(
+  persona: Persona,
+  { coach, character }: { coach: boolean; character: boolean },
+) {
+  if (coach) return coachingStyle(persona);
+  if (character) return characterStyle(persona);
+  return interviewerStyle(persona);
 }
 
 function interviewerStyle(persona: Persona): string[] {
@@ -53,6 +62,11 @@ function interviewerStyle(persona: Persona): string[] {
 /** A coach isn't the interviewer: only the persona's language carries over. */
 function coachingStyle(persona: Persona): string[] {
   return [`Speak only ${persona.language}. Keep each turn short.`, COACHING, ONE_TURN];
+}
+
+/** A character in a role-play or chat: neither interviewer nor coach, so no persona manner. */
+function characterStyle(persona: Persona): string[] {
+  return [`Speak only ${persona.language}.`, NO_COACHING, ONE_TURN];
 }
 
 /** What the voice reads when the user shares their scratchpad mid-call. */

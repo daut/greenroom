@@ -71,8 +71,8 @@ export function graceMs(limitMs: number): number {
 export function wrapUpNote(step: "warn" | "time-up", limitMs: number): string {
   const minutes = Math.round(leadMs(limitMs) / MIN);
   return step === "warn"
-    ? `About ${minutes} minute${minutes === 1 ? "" : "s"} left. Don't start anything long: at most one more short question, then close. Never cut the candidate off.`
-    : "Time is up. Let the candidate finish what they are saying, then close in one short, natural sentence and call end_session. Do not ask another question.";
+    ? `About ${minutes} minute${minutes === 1 ? "" : "s"} left. Don't start anything long: at most one more short exchange, then close. Never cut the user off.`
+    : "Time is up. Let the user finish what they are saying, then close in one short, natural sentence and call end_session. Do not ask another question.";
 }
 
 function clamp(value: number, min: number, max: number): number {

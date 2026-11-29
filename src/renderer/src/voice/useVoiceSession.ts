@@ -118,6 +118,7 @@ export interface StartOptions {
   frame?: string;
   listenFirst?: boolean;
   coach?: boolean;
+  character?: boolean;
   maxMinutes?: number;
   persona?: PersonaOverride;
   /** The voice may not end the session before the "time nearly up" note (drills). */
@@ -159,6 +160,7 @@ async function openSession({
   frame,
   listenFirst,
   coach,
+  character,
   maxMinutes,
   persona,
   fullLength = false,
@@ -280,6 +282,7 @@ async function openSession({
       task,
       frame,
       coach,
+      character,
       maxMinutes,
       persona,
       scoring,
